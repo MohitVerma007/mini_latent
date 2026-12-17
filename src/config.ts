@@ -8,6 +8,17 @@ if (existsSync('.env')) {
 const configSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATA_DIR: z.string().min(1).default('./data'),
+  CORS_ORIGINS: z
+    .string()
+    .default(
+      'http://127.0.0.1:5500,http://localhost:5500,http://127.0.0.1:5173,http://localhost:5173',
+    )
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ),
   MAX_CHUNK_BYTES: z.coerce
     .number()
     .int()

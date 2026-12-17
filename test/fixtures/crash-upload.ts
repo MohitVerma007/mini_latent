@@ -11,6 +11,7 @@ process.env.FAULT_POINT = faultPoint;
 const config: AppConfig = {
   PORT: 4317,
   DATA_DIR: dataDir,
+  CORS_ORIGINS: [],
   MAX_CHUNK_BYTES: 1024 * 1024,
   MAX_INFLIGHT: 4,
   RETRY_AFTER_SECONDS: 1,

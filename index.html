@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniLatent API Console</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    header strong { color: var(--accent); margin-right: 8px; }
+    label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    input, textarea, select {
+      background: #0b1220; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 9px; font-size: 13px;
+    }
+    button {
+      background: var(--accent); color: #0b1220; border: none; border-radius: 6px;
+      padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 13px;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: #334155; color: var(--text);
+    }
+    .badge.ok { background: rgba(34, 197, 94, 0.2); color: var(--ok); }
+    .badge.err { background: rgba(239, 68, 68, 0.2); color: var(--err); }
+    nav {
+      display: flex; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border);
+      background: #131d31; flex-wrap: wrap;
+    }
+    nav button { background: transparent; color: var(--muted); border: 1px solid transparent; }
+    nav button.active { color: var(--text); border-color: var(--accent); background: rgba(56,189,248,0.12); }
+    main { max-width: 1000px; margin: 16px auto; padding: 0 16px 32px; display: grid; gap: 16px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      padding: 14px; display: grid; gap: 10px;
+    }
+    .card h3 { margin: 0; font-size: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    .row > label { flex: 1; min-width: 160px; }
+    pre {
+      margin: 0; background: #0b1220; border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px; overflow: auto; max-height: 260px; font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    .hidden { display: none; }
+    .meta { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>MiniLatent UI</strong>
+    <label>Base URL
+      <input id="baseUrl" value="http://localhost:4317" style="width:220px" />
+    </label>
+    <label>X-Tenant (^[a-z0-9_-]{1,64}$)
+      <input id="tenant" value="demo-tenant" style="width:180px" />
+    </label>
+    <button class="secondary" onclick="checkHealth()">Check /healthz</button>
+    <span id="healthBadge" class="badge">unknown</span>
+  </header>
+
+  <nav>
+    <button class="active" onclick="showTab('sessions', this)">1. Sessions</button>
+    <button onclick="showTab('chunks', this)">2. Chunks</button>
+    <button onclick="showTab('slice', this)">3. Slice</button>
+    <button onclick="showTab('datasets', this)">4. Datasets & Verify</button>
+    <button onclick="showTab('metrics', this)">5. Metrics</button>
+  </nav>
+
+  <main>
+    <!-- SESSIONS -->
+    <section id="tab-sessions" class="tab">
+      <div class="card">
+        <h3>POST /v1/sessions (Create OPEN session)</h3>
+        <div class="row">
+          <label>Streams JSON
+            <input id="sessStreams" value='{"cam":1,"imu":1}' />
+          </label>
+          <label>Optional session_id (UUID)
+            <input id="sessIdCreate" placeholder="auto-generated if empty" />
+          </label>
+          <button onclick="createSession()">Create Session</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>GET /v1/sessions/:id (Inspect state)</h3>
+        <div class="row">
+          <label>Session ID
+            <input id="sessId" placeholder="paste session UUID" />
+          </label>
+          <button onclick="getSession()">Inspect</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>POST /v1/sessions/:id/finalize (Lock session)</h3>
+        <div class="row">
+          <label>manifest_sha256 (64 hex chars)
+            <input id="manifestHash" placeholder="0123...abcd" />
+          </label>
+          <button onclick="finalizeSession()">Finalize</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHUNKS -->
+    <section id="tab-chunks" class="tab hidden">
+      <div class="card">
+        <h3>HEAD /v1/sessions/:id/chunks?stream=... (Check committed offset)</h3>
+        <div class="row">
+          <label>Session ID
+            <input id="chunkSessId" placeholder="session UUID" />
+          </label>
+          <label>Stream
+            <select id="chunkStream">
+              <option value="cam">cam</option>
+              <option value="imu">imu</option>
+              <option value="log">log</option>
+            </select>
+          </label>
+          <button class="secondary" onclick="headChunks()">HEAD Offset</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>PUT /v1/sessions/:id/chunks/:stream/:idx (Upload raw binary chunk)</h3>
+        <div class="row">
+          <label>Chunk index (idx)
+            <input id="chunkIdx" value="0" style="max-width:100px" />
+          </label>
+          <label>Binary chunk file (.bin)
+            <input id="chunkFile" type="file" />
+          </label>
+          <button onclick="uploadChunk()">Hash & Upload</button>
+        </div>
+        <div id="chunkHashOut" class="meta"></div>
+      </div>
+    </section>
+
+    <!-- SLICE -->
+    <section id="tab-slice" class="tab hidden">
+      <div class="card">
+        <h3>GET /v1/sessions/:id/slice (Stream NDJSON [t0, t1))</h3>
+        <div class="row">
+          <label>Session ID
+            <input id="sliceSessId" placeholder="session UUID" />
+          </label>
+          <label>t0 (uint64 string)
+            <input id="sliceT0" value="0" />
+          </label>
+          <label>t1 (uint64 string)
+            <input id="sliceT1" value="1000" />
+          </label>
+          <label>Streams (comma-separated)
+            <input id="sliceStreams" value="cam,imu" />
+          </label>
+          <button onclick="fetchSlice()">Run Slice</button>
+        </div>
+        <div id="sliceMeta" class="meta"></div>
+        <table>
+          <thead><tr><th>ts</th><th>stream</th><th>payload_b64</th></tr></thead>
+          <tbody id="sliceBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- DATASETS & VERIFY -->
+    <section id="tab-datasets" class="tab hidden">
+      <div class="card">
+        <h3>POST /v1/datasets (Export immutable dataset)</h3>
+        <div class="row">
+          <label>session_ids (comma-separated)
+            <input id="dsSessions" placeholder="sess-1,sess-2" />
+          </label>
+          <label>t0
+            <input id="dsT0" value="0" />
+          </label>
+          <label>t1
+            <input id="dsT1" value="1000" />
+          </label>
+          <label>streams (comma-separated)
+            <input id="dsStreams" value="cam,imu" />
+          </label>
+          <button onclick="exportDataset()">Export</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>GET /v1/datasets/:id & /verify</h3>
+        <div class="row">
+          <label>Dataset ID (64 hex chars)
+            <input id="dsId" placeholder="paste dataset_id" />
+          </label>
+          <button class="secondary" onclick="getDataset()">Get Manifest</button>
+          <button onclick="verifyDataset()">Verify Integrity</button>
+        </div>
+        <div id="verifyChecks" class="row"></div>
+      </div>
+    </section>
+
+    <!-- METRICS -->
+    <section id="tab-metrics" class="tab hidden">
+      <div class="card">
+        <h3>GET /metrics.json & GET /metrics</h3>
+        <div class="row">
+          <button onclick="fetchMetricsJson()">Refresh /metrics.json</button>
+          <button class="secondary" onclick="fetchMetricsText()">View Prometheus /metrics</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- OUTPUT CONSOLE -->
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h3>Last Response</h3>
+        <span id="statusBadge" class="badge">idle</span>
+      </div>
+      <pre id="output">Run any request above to inspect status, headers, and body.</pre>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const tenantRe = /^[a-z0-9_-]{1,64}$/;
+
+    function base() { return $('baseUrl').value.replace(/\/+$/, ''); }
+    function getTenant() {
+      const t = $('tenant').value.trim();
+      if (!tenantRe.test(t)) throw new Error('Invalid X-Tenant (must match ^[a-z0-9_-]{1,64}$)');
+      return t;
+    }
+
+    function showTab(name, btn) {
+      document.querySelectorAll('.tab').forEach(el => el.classList.add('hidden'));
+      $('tab-' + name).classList.remove('hidden');
+      document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function renderResult(status, data, headers = null) {
+      const badge = $('statusBadge');
+      badge.textContent = 'HTTP ' + status;
+      badge.className = 'badge ' + (status >= 200 && status < 300 ? 'ok' : 'err');
+      const out = headers ? { headers, body: data } : data;
+      $('output').textContent = typeof out === 'string' ? out : JSON.stringify(out, null, 2);
+    }
+
+    function syncSessionId(id) {
+      if (!id) return;
+      ['sessId', 'chunkSessId', 'sliceSessId'].forEach(k => { if (!$(k).value) $(k).value = id; });
+      if (!$('dsSessions').value) $('dsSessions').value = id;
+    }
+
+    async function api(path, opts = {}, needTenant = true) {
+      const headers = { ...(opts.headers || {}) };
+      if (needTenant) headers['X-Tenant'] = getTenant();
+      const res = await fetch(base() + path, { ...opts, headers });
+      const text = await res.text();
+      let body = text;
+      try { body = text ? JSON.parse(text) : ''; } catch {}
+      return { res, body, text };
+    }
+
+    async function run(fn) {
+      try { await fn(); }
+      catch (err) {
+        $('statusBadge').textContent = 'ERROR';
+        $('statusBadge').className = 'badge err';
+        $('output').textContent = err.message || String(err);
+      }
+    }
+
+    const checkHealth = () => run(async () => {
+      const { res, body } = await api('/healthz', {}, false);
+      $('healthBadge').textContent = res.ok ? 'ok' : 'down (' + res.status + ')';
+      $('healthBadge').className = 'badge ' + (res.ok ? 'ok' : 'err');
+      renderResult(res.status, body);
+    });
+
+    const createSession = () => run(async () => {
+      const payload = { streams: JSON.parse($('sessStreams').value) };
+      const customId = $('sessIdCreate').value.trim();
+      if (customId) payload.session_id = customId;
+      const { res, body } = await api('/v1/sessions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      if (res.ok && body.session_id) syncSessionId(body.session_id);
+      renderResult(res.status, body);
+    });
+
+    const getSession = () => run(async () => {
+      const id = $('sessId').value.trim();
+      const { res, body } = await api(`/v1/sessions/${encodeURIComponent(id)}`);
+      renderResult(res.status, body);
+    });
+
+    const finalizeSession = () => run(async () => {
+      const id = $('sessId').value.trim();
+      const manifest_sha256 = $('manifestHash').value.trim();
+      const { res, body } = await api(`/v1/sessions/${encodeURIComponent(id)}/finalize`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ manifest_sha256 })
+      });
+      renderResult(res.status, body);
+    });
+
+    const headChunks = () => run(async () => {
+      const id = $('chunkSessId').value.trim();
+      const stream = $('chunkStream').value;
+      const { res, body } = await api(`/v1/sessions/${encodeURIComponent(id)}/chunks?stream=${stream}`, { method: 'HEAD' });
+      renderResult(res.status, body, {
+        'X-Committed-Offset': res.headers.get('X-Committed-Offset'),
+        'X-Committed-Bytes': res.headers.get('X-Committed-Bytes'),
+      });
+    });
+
+    async function sha256Hex(buf) {
+      const hash = await crypto.subtle.digest('SHA-256', buf);
+      return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    const uploadChunk = () => run(async () => {
+      const id = $('chunkSessId').value.trim();
+      const stream = $('chunkStream').value;
+      const idx = $('chunkIdx').value.trim();
+      const file = $('chunkFile').files[0];
+      if (!file) throw new Error('Select a binary chunk file first');
+      const buf = await file.arrayBuffer();
+      const sha = await sha256Hex(buf);
+      $('chunkHashOut').textContent = `Computed X-Chunk-SHA256: ${sha} (${buf.byteLength} bytes)`;
+      const { res, body } = await api(`/v1/sessions/${encodeURIComponent(id)}/chunks/${stream}/${idx}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Chunk-SHA256': sha },
+        body: buf
+      });
+      renderResult(res.status, body, { 'Retry-After': res.headers.get('Retry-After') });
+    });
+
+    const fetchSlice = () => run(async () => {
+      const id = $('sliceSessId').value.trim();
+      const q = new URLSearchParams({
+        t0: $('sliceT0').value.trim(),
+        t1: $('sliceT1').value.trim(),
+        streams: $('sliceStreams').value.trim()
+      });
+      const { res, text } = await api(`/v1/sessions/${encodeURIComponent(id)}/slice?${q}`);
+      $('sliceMeta').textContent = `X-Chunks-Touched: ${res.headers.get('X-Chunks-Touched')} | X-Session-State: ${res.headers.get('X-Session-State')}`;
+      const tbody = $('sliceBody');
+      tbody.innerHTML = '';
+      if (res.ok && text.trim()) {
+        text.trim().split('\n').forEach(line => {
+          const row = JSON.parse(line);
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${row.ts}</td><td>${row.stream}</td><td><code>${row.payload_b64}</code></td>`;
+          tbody.appendChild(tr);
+        });
+      }
+      renderResult(res.status, text || '(empty slice)');
+    });
+
+    const exportDataset = () => run(async () => {
+      const payload = {
+        session_ids: $('dsSessions').value.split(',').map(s => s.trim()).filter(Boolean),
+        t0: $('dsT0').value.trim(),
+        t1: $('dsT1').value.trim(),
+        streams: $('dsStreams').value.split(',').map(s => s.trim()).filter(Boolean)
+      };
+      const { res, body } = await api('/v1/datasets', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      if (res.ok && body.dataset_id) $('dsId').value = body.dataset_id;
+      renderResult(res.status, body);
+    });
+
+    const getDataset = () => run(async () => {
+      const id = $('dsId').value.trim();
+      const { res, body } = await api(`/v1/datasets/${encodeURIComponent(id)}`);
+      renderResult(res.status, body);
+    });
+
+    const verifyDataset = () => run(async () => {
+      const id = $('dsId').value.trim();
+      const { res, body } = await api(`/v1/datasets/${encodeURIComponent(id)}/verify`);
+      const box = $('verifyChecks');
+      box.innerHTML = '';
+      if (res.ok && Array.isArray(body.checks)) {
+        body.checks.forEach(c => {
+          const span = document.createElement('span');
+          span.className = 'badge ' + (c.ok ? 'ok' : 'err');
+          span.textContent = `${c.name}: ${c.ok ? 'OK' : 'FAIL'}`;
+          span.title = c.detail || '';
+          box.appendChild(span);
+        });
+      }
+      renderResult(res.status, body);
+    });
+
+    const fetchMetricsJson = () => run(async () => {
+      const { res, body } = await api('/metrics.json', {}, false);
+      renderResult(res.status, body);
+    });
+
+    const fetchMetricsText = () => run(async () => {
+      const { res, text } = await api('/metrics', {}, false);
+      renderResult(res.status, text);
+    });
+  </script>
+</body>
+</html>

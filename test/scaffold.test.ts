@@ -43,6 +43,47 @@ describe('Task 01 scaffold', () => {
     expect(response.json()).toEqual({ status: 'ok' });
   });
 
+  it('allows the Live Server origin and handles API preflight requests', async () => {
+    const app = buildApp(config);
+    apps.push(app);
+    const response = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/sessions',
+      headers: {
+        origin: 'http://127.0.0.1:5500',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers':
+          'content-type,x-tenant,x-chunk-sha256',
+      },
+    });
+
+    expect(response.statusCode).toBe(204);
+    expect(response.headers['access-control-allow-origin']).toBe(
+      'http://127.0.0.1:5500',
+    );
+    expect(response.headers['access-control-allow-headers']).toContain(
+      'x-tenant',
+    );
+    expect(response.headers['access-control-allow-headers']).toContain(
+      'x-chunk-sha256',
+    );
+    expect(response.headers['access-control-expose-headers']).toContain(
+      'X-Committed-Offset',
+    );
+  });
+
+  it('does not allow unconfigured origins', async () => {
+    const app = buildApp(config);
+    apps.push(app);
+    const response = await app.inject({
+      method: 'GET',
+      url: '/healthz',
+      headers: { origin: 'http://evil.example' },
+    });
+
+    expect(response.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it.each([
     ['validation', 400, 'bad_request'],
     ['conflict', 409, 'conflict'],

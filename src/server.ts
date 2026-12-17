@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import cors from '@fastify/cors';
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -34,6 +35,16 @@ export function buildApp(
   const app = Fastify({ logger: { level: 'info' } });
   app.decorate('config', config);
   app.decorate('metrics', new MetricsRegistry());
+  app.register(cors, {
+    origin: config.CORS_ORIGINS,
+    exposedHeaders: [
+      'X-Committed-Offset',
+      'X-Committed-Bytes',
+      'Retry-After',
+      'X-Chunks-Touched',
+      'X-Session-State',
+    ],
+  });
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof NonMonotonicError) {

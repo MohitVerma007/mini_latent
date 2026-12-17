@@ -3,6 +3,7 @@
 ## Task 01 — Scaffold
 
 - Configuration is validated before the server starts listening.
+- Browser CORS requests are accepted only from configured origins; local development defaults include Live Server on port 5500 and Vite on port 5173.
 - `buildApp()` constructs a testable Fastify instance and never binds a port.
 - Known HTTP errors map through one handler; unknown errors return no stack/details to clients and are logged server-side.
 
