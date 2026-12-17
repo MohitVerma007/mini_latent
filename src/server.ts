@@ -58,6 +58,8 @@ export async function main(): Promise<void> {
   const config = parseConfig();
   await mkdir(config.DATA_DIR, { recursive: true });
   const db = openDatabase(join(config.DATA_DIR, 'mini-latent.sqlite'));
+  runMigrations(db);
+  await reconcileStorage(db, config.DATA_DIR);
   const app = buildApp(config, db);
   await app.listen({ port: config.PORT, host: '0.0.0.0' });
 }
