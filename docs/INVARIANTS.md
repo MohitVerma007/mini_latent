@@ -56,3 +56,9 @@
 
 - Slice reads use tenant-scoped overlapping chunk selection and sparse seeks, filter timestamps to the half-open range `[t0, t1)`, and merge one current record per stream in deterministic `(timestamp, stream, sequence)` order.
 - Slice responses stream NDJSON with Node stream backpressure; payload memory is bounded by the current record per selected stream plus parser/read buffers. Only metadata for overlapping chunks is retained; decoded records for the full time window are never accumulated.
+
+## Task 11 — Dataset export
+
+- Dataset output bytes are the deterministic NDJSON slice bytes, ordered by sorted session id and then the slice merge key; the canonical manifest and its hash determine the dataset id.
+- Dataset files are completely written and synced in a temporary directory before an atomic directory rename publishes them; published files are read-only, and retries never rewrite an existing export.
+- Dataset metadata and its audit row commit together in SQLite, with all session and chunk reads scoped to the validated tenant.

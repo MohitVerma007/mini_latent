@@ -43,3 +43,9 @@
 
 - Slice time ranges are half-open (`t0 <= ts < t1`), and OPEN sessions remain readable for debugging. `streams` is required and must name unique streams declared by that session.
 - NDJSON serializes `ts` as a decimal string so unsigned nanosecond timestamps remain exact beyond JavaScript's safe integer range. Query duration is recorded as a structured log field until the metrics task adds Prometheus instrumentation.
+
+## Task 11 — Dataset export
+
+- Multi-session exports concatenate sessions in sorted `session_id` order; each session uses the existing slice merge ordering by timestamp, stream, and per-stream sequence. Session IDs and stream names are deduplicated and sorted before manifest construction.
+- Dataset data and manifest are written and synced in a temporary directory, made read-only, then published together by atomic directory rename. This prevents readers from observing a partial pair; a retry that finds a matching published dataset does not replace its files.
+- Dataset payload generation is streamed record by record. The content hash covers the exact NDJSON bytes, including newline terminators.

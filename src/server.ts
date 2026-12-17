@@ -12,6 +12,7 @@ import { ConflictError, HttpError, NonMonotonicError } from './errors.js';
 import { registerChunkRoutes, registerSessionRoutes } from './ingest/index.js';
 import { registerTenantAudit } from './tenant/index.js';
 import { registerSliceRoutes } from './slice/index.js';
+import { registerDatasetRoutes } from './dataset/routes.js';
 
 function isHttpStatus(error: unknown, statusCode: number): boolean {
   return (
@@ -54,6 +55,7 @@ export function buildApp(
 
   registerTenantAudit(app, db);
   registerChunkRoutes(app, db, config);
+  registerDatasetRoutes(app, db, config);
   registerSessionRoutes(app, db);
   registerSliceRoutes(app, db, config);
   app.addHook('onClose', async () => db.close());

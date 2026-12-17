@@ -94,7 +94,7 @@ async function* readChunkRecords(
   }
 }
 
-async function* readStreamRecords(
+export async function* readStreamRecords(
   db: SqliteDatabase,
   blobStore: BlobStore,
   stream: StreamName,
@@ -118,6 +118,28 @@ async function* readStreamRecords(
     ))
       yield record;
   }
+}
+
+export function sliceRecords(
+  db: SqliteDatabase,
+  blobStore: BlobStore,
+  tenant: string,
+  sessionId: string,
+  expected: ExpectedStreams,
+  streams: StreamName[],
+  t0: bigint,
+  t1: bigint,
+  maxChunkBytes: number,
+): AsyncGenerator<SliceRecord> {
+  const sources = streams.map((stream) => {
+    const chunks = findChunks(db, tenant, sessionId, stream, t0, t1).filter(
+      (chunk) => chunk.t_min !== null && chunk.t_max !== null && chunk.t_min < t1 && chunk.t_max >= t0,
+    );
+    return readStreamRecords(db, blobStore, stream, chunks, t0, t1, maxChunkBytes);
+  });
+  if (streams.some((stream) => expected[stream] === undefined))
+    throw new ValidationError('invalid_streams');
+  return mergeSorted(sources);
 }
 
 export function registerSliceRoutes(
