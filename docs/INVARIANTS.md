@@ -11,3 +11,9 @@
 - A blob visible at its final path has been fully written and file-synced before atomic rename; the containing directory is synced where the platform supports directory handles.
 - Blob data is hashed and size-limited incrementally, without buffering the entire chunk.
 - Migration application is transactional and recorded once in `schema_migrations`; re-running the runner does not change the schema.
+
+## Task 03 — Tenant and audit
+
+- Every non-exempt request must have a valid tenant before route handling; missing or invalid tenant requests fail with 400.
+- Mutation audit rows are written before response transmission and carry the validated tenant and final status; GET requests are not audited.
+- Audit rows cannot be updated or deleted through SQLite.

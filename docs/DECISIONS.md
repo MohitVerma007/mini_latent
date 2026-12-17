@@ -11,3 +11,9 @@
 - All initial domain tables include `tenant_id`; `audit_log` uses an autoincrement row id and `datasets` begins with a JSON manifest and blob path for later migration growth.
 - Blob publication attempts parent-directory fsync after atomic rename. Windows may reject opening/syncing directories; those known unsupported errors are tolerated because Node has no portable directory-fsync API there. File fsync still precedes rename.
 - `BlobStore.put()` removes a temporary file on ordinary errors. A real SIGKILL can leave a temp file, which Task 07 startup reconciliation removes.
+
+## Task 03 — Tenant and audit
+
+- Idempotent mutation retries use `outcome='noop'`; handlers can mark `request.auditOutcome = 'noop'`. Other outcomes are `ok`, `rejected`, or `error` based on response status.
+- Audit insertion failure is logged at error level and fails the response (500); this favors audit completeness and availability over accepting an unaudited success. Because the general hook cannot roll back arbitrary route side effects, a future mutation handler that changes database state must include its audit insert in the same SQLite transaction.
+- Fastify's `onResponse` runs after response transmission, too late to fail a request when the audit write fails. Audit insertion therefore runs in `onSend`, before bytes are sent. GETs are intentionally not audited; only POST, PUT, PATCH, and DELETE are.

@@ -1,1 +1,1 @@
-// Tenant scoping and audit logging are implemented in Task 03.
+export { markAuditNoop, registerTenantAudit } from './audit.js';

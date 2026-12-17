@@ -50,13 +50,21 @@ describe('Task 01 scaffold', () => {
     ['not_found', 404, 'not_found'],
     ['malformed', 422, 'malformed_payload'],
   ])('maps %s to its HTTP status and body', async (kind, status, code) => {
-    const response = await appWithErrors().inject({ method: 'GET', url: `/test-error/${kind}` });
+    const response = await appWithErrors().inject({
+      method: 'GET',
+      url: `/test-error/${kind}`,
+      headers: { 'x-tenant': 'scaffold-test' },
+    });
     expect(response.statusCode).toBe(status);
     expect(response.json()).toMatchObject({ error: code });
   });
 
   it('hides unknown error details from the response', async () => {
-    const response = await appWithErrors().inject({ method: 'GET', url: '/test-error/unknown' });
+    const response = await appWithErrors().inject({
+      method: 'GET',
+      url: '/test-error/unknown',
+      headers: { 'x-tenant': 'scaffold-test' },
+    });
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain('secret stack detail');
     expect(response.body).not.toContain('stack');

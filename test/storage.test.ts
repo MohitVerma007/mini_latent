@@ -62,7 +62,10 @@ describe('SQLite storage', () => {
         .prepare('SELECT version, name FROM schema_migrations ORDER BY version')
         .all(),
     ).toEqual(firstApplied);
-    expect(firstApplied).toEqual([{ version: 1, name: '001_initial.sql' }]);
+    expect(firstApplied).toEqual([
+      { version: 1, name: '001_initial.sql' },
+      { version: 2, name: '002_audit_append_only.sql' },
+    ]);
     db.close();
   });
 });
