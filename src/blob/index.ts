@@ -1,1 +1,5 @@
-// Durable blob storage is implemented in Task 02.
+export {
+  BlobSizeLimitError,
+  BlobStore,
+  type BlobPutResult,
+} from './blobStore.js';

@@ -1,1 +1,13 @@
-// SQLite connection and migrations are implemented in Task 02.
+export {
+  openDatabase,
+  runMigrations,
+  type SqliteDatabase,
+} from './database.js';
+export {
+  createEnvironmentFaultPoints,
+  createThrowFaultPoints,
+  faultPointNames,
+  noOpFaultPoints,
+  type FaultPointName,
+  type FaultPoints,
+} from './faultPoints.js';
