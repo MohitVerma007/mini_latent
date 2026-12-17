@@ -1,0 +1,8 @@
+tasks/
+AGENT.md
+OBJECTS.md
+PROMPTS.md
+node_modules/
+dist/
+data/
+PROCESS.md
