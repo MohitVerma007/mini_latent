@@ -1,1 +1,1 @@
-// Dataset export and verification are implemented in Tasks 11–12.
+export { verifyDataset, type VerificationCheck, type VerificationReport } from './verify.js';

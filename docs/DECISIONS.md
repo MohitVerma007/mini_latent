@@ -49,3 +49,8 @@
 - Multi-session exports concatenate sessions in sorted `session_id` order; each session uses the existing slice merge ordering by timestamp, stream, and per-stream sequence. Session IDs and stream names are deduplicated and sorted before manifest construction.
 - Dataset data and manifest are written and synced in a temporary directory, made read-only, then published together by atomic directory rename. This prevents readers from observing a partial pair; a retry that finds a matching published dataset does not replace its files.
 - Dataset payload generation is streamed record by record. The content hash covers the exact NDJSON bytes, including newline terminators.
+
+## Task 12 — Dataset verification
+
+- Verification returns four stable checks (`dataset_manifest`, `source_chunks`, `session_manifests`, `dataset_data`) and runs them independently so one corrupt input does not hide the remaining findings.
+- Source and data blobs are hashed through read streams. The CLI opens the configured `DATA_DIR/mini-latent.sqlite`, the same database path used by the server entrypoint.

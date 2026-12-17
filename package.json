@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run test/",
+    "verify": "tsx src/dataset/verify-cli.ts",
     "demo": "node -e \"console.log('Demo is implemented in Task 14')\""
   },
   "dependencies": {

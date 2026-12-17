@@ -12,6 +12,7 @@ import { encodeTimestamp } from '../index/timestampStorage.js';
 import { canonicalJson } from '../util/canonicalJson.js';
 import { markAuditNoop } from '../tenant/index.js';
 import { sliceRecords } from '../slice/route.js';
+import { verifyDataset } from './verify.js';
 
 const bodySchema = z.object({
   session_ids: z.array(z.string().min(1)).min(1),
@@ -23,6 +24,13 @@ let exportQueue: Promise<void> = Promise.resolve();
 
 export function registerDatasetRoutes(app: FastifyInstance, db: SqliteDatabase, config: AppConfig): void {
   const blobs = new BlobStore(config.DATA_DIR, config.MAX_CHUNK_BYTES);
+  app.get<{ Params: { id: string } }>('/v1/datasets/:id/verify', async (request) => {
+    if (request.tenant === null) throw new ValidationError('invalid_tenant');
+    const row = db.prepare('SELECT path FROM datasets WHERE tenant_id = ? AND id = ?').get(request.tenant, request.params.id) as {path:string} | undefined;
+    if (!row) throw new NotFoundError('not_found');
+    return verifyDataset(db, request.tenant, request.params.id, row.path);
+  });
+
   app.post('/v1/datasets', async (request, reply) => {
     const parsed = bodySchema.safeParse(request.body);
     if (!parsed.success) throw new ValidationError('invalid_dataset_body');

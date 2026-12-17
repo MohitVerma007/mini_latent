@@ -62,3 +62,8 @@
 - Dataset output bytes are the deterministic NDJSON slice bytes, ordered by sorted session id and then the slice merge key; the canonical manifest and its hash determine the dataset id.
 - Dataset files are completely written and synced in a temporary directory before an atomic directory rename publishes them; published files are read-only, and retries never rewrite an existing export.
 - Dataset metadata and its audit row commit together in SQLite, with all session and chunk reads scoped to the validated tenant.
+
+## Task 12 — Dataset verification
+
+- Verification runs every integrity check and reports independent results: canonical manifest identity, every referenced source blob, each recomputed session chunk manifest, and streamed dataset content hash.
+- Verification reads tenant scoped database rows and hashes files incrementally; any failed or unreadable input produces `ok: false` without suppressing the other checks.
