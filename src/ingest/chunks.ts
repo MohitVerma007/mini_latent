@@ -13,6 +13,7 @@ import {
 } from '../db/index.js';
 import {
   ConflictError,
+  HttpError,
   NotFoundError,
   PayloadTooLargeError,
   NonMonotonicError,
@@ -84,11 +85,12 @@ function discardBody(body: unknown): void {
 
 function releaseRequestSlot(request: {
   inflightRelease: (() => void) | null;
-}): void {
+}, metrics: FastifyInstance['metrics'], limiter: InflightLimiter): void {
   const release = request.inflightRelease;
   if (!release) return;
   request.inflightRelease = null;
   release();
+  metrics.setGauge('ingest_inflight', limiter.current);
 }
 
 function validateChunkKey(
@@ -123,8 +125,18 @@ export function registerChunkRoutes(
   faultPoints: FaultPoints = createEnvironmentFaultPoints(),
 ): void {
   const inflightLimiter = new InflightLimiter(config.MAX_INFLIGHT);
+  const metrics = app.metrics;
   app.decorate('inflightLimiter', inflightLimiter);
   app.decorateRequest('inflightRelease', null);
+  app.decorateRequest('chunkMetricRecorded', false);
+
+  const recordChunkOutcome = (request: { chunkMetricRecorded: boolean }, outcome: string, reason?: string): void => {
+    if (request.chunkMetricRecorded) return;
+    request.chunkMetricRecorded = true;
+    metrics.increment('ingest_chunks_total', { outcome });
+    if (outcome === 'noop') metrics.increment('ingest_retries_total');
+    if (reason) metrics.increment('ingest_rejected_total', { reason });
+  };
 
   const blobStore = new BlobStore(
     config.DATA_DIR,
@@ -145,12 +157,15 @@ export function registerChunkRoutes(
       return;
 
     if (!inflightLimiter.tryAcquire()) {
+      metrics.increment('ingest_backpressure_429_total');
+      metrics.increment('ingest_rejected_total', { reason: 'backpressure_429' });
       request.raw.resume();
       return reply
         .header('Retry-After', String(config.RETRY_AFTER_SECONDS))
         .code(429)
         .send({ error: 'overloaded' });
     }
+    metrics.setGauge('ingest_inflight', inflightLimiter.current);
 
     let released = false;
     request.inflightRelease = () => {
@@ -158,11 +173,18 @@ export function registerChunkRoutes(
       released = true;
       inflightLimiter.release();
     };
-    request.raw.once('aborted', () => releaseRequestSlot(request));
+    request.raw.once('aborted', () => releaseRequestSlot(request, metrics, inflightLimiter));
   });
-  app.addHook('onError', async (request) => releaseRequestSlot(request));
-  app.addHook('onTimeout', async (request) => releaseRequestSlot(request));
-  app.addHook('onResponse', async (request) => releaseRequestSlot(request));
+  app.addHook('onError', async (request, _reply, error) => {
+    releaseRequestSlot(request, metrics, inflightLimiter);
+    if (request.routeOptions.url === '/v1/sessions/:id/chunks/:stream/:idx' && !request.chunkMetricRecorded) {
+      const outcome = error instanceof ConflictError ? (error.code === 'gap' ? 'gap' : 'conflict') : 'invalid';
+      const reason = error instanceof HttpError ? error.message : 'internal_error';
+      recordChunkOutcome(request, outcome, reason);
+    }
+  });
+  app.addHook('onTimeout', async (request) => releaseRequestSlot(request, metrics, inflightLimiter));
+  app.addHook('onResponse', async (request) => releaseRequestSlot(request, metrics, inflightLimiter));
 
   app.head<{ Params: { id: string }; Querystring: { stream?: string } }>(
     '/v1/sessions/:id/chunks',
@@ -220,6 +242,7 @@ export function registerChunkRoutes(
         discardBody(request.body);
         if (existing?.sha256 === declaredHash) {
           markAuditNoop(request);
+          recordChunkOutcome(request, 'noop');
           return reply.code(200).send();
         }
         throw new ConflictError('hash_conflict', {});
@@ -378,11 +401,13 @@ export function registerChunkRoutes(
         if (result === 'noop') {
           await rm(blobPath, { force: true });
           markAuditNoop(request);
+          recordChunkOutcome(request, 'noop');
           return reply.code(200).send();
         }
         committed = true;
         request.auditAttempted = true;
         faultPoints.hit('afterDbCommit');
+        recordChunkOutcome(request, 'ok');
         return reply.code(201).send();
       } catch (error) {
         if (!committed)
@@ -391,8 +416,16 @@ export function registerChunkRoutes(
           throw new PayloadTooLargeError();
         throw error;
       }
+    } catch (error) {
+      const code = error instanceof ConflictError ? error.code :
+        error instanceof ValidationError ? error.message :
+          error instanceof PayloadTooLargeError ? 'payload_too_large' :
+            error instanceof NonMonotonicError ? 'non_monotonic' : 'invalid';
+      const outcome = error instanceof ConflictError ? (error.code === 'gap' ? 'gap' : 'conflict') : 'invalid';
+      recordChunkOutcome(request, outcome, code);
+      throw error;
     } finally {
-      releaseRequestSlot(request);
+      releaseRequestSlot(request, metrics, inflightLimiter);
     }
   });
 }

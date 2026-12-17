@@ -13,6 +13,8 @@ import { registerChunkRoutes, registerSessionRoutes } from './ingest/index.js';
 import { registerTenantAudit } from './tenant/index.js';
 import { registerSliceRoutes } from './slice/index.js';
 import { registerDatasetRoutes } from './dataset/routes.js';
+import { MetricsRegistry } from './metrics/registry.js';
+import { registerMetricsRoutes } from './metrics/routes.js';
 
 function isHttpStatus(error: unknown, statusCode: number): boolean {
   return (
@@ -31,6 +33,7 @@ export function buildApp(
   runMigrations(db);
   const app = Fastify({ logger: { level: 'info' } });
   app.decorate('config', config);
+  app.decorate('metrics', new MetricsRegistry());
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof NonMonotonicError) {
@@ -53,6 +56,7 @@ export function buildApp(
     void reply.status(500).send({ error: 'internal_error' });
   });
 
+  registerMetricsRoutes(app, db);
   registerTenantAudit(app, db);
   registerChunkRoutes(app, db, config);
   registerDatasetRoutes(app, db, config);

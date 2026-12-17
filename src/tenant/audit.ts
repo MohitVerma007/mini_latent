@@ -3,7 +3,7 @@ import type { SqliteDatabase } from '../db/index.js';
 import { ValidationError } from '../errors.js';
 
 const tenantPattern = /^[a-z0-9_-]{1,64}$/;
-const exemptPaths = new Set(['/healthz', '/metrics']);
+const exemptPaths = new Set(['/healthz', '/metrics', '/metrics.json']);
 const mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function registerTenantAudit(

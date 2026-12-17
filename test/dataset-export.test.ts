@@ -78,6 +78,9 @@ describe('dataset export', () => {
     expect(db.prepare("SELECT outcome FROM audit_log WHERE path = '/v1/datasets' ORDER BY id").all()).toEqual([
       { outcome: 'ok' }, { outcome: 'noop' }, { outcome: 'ok' },
     ]);
+    const exported = (await app.inject({ method: 'GET', url: '/metrics.json' })).json<{counters:Record<string,number>}>();
+    expect(exported.counters['dataset_exports_total{outcome="ok"}']).toBe(2);
+    expect(exported.counters['dataset_exports_total{outcome="noop"}']).toBe(1);
 
     await app.close(); apps.splice(apps.indexOf(app), 1);
     if (db.open) db.close(); dbs.splice(dbs.indexOf(db), 1);

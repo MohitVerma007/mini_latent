@@ -97,6 +97,8 @@ describe('dataset integrity verification', () => {
     expect(response.statusCode).toBe(200); expect(body.ok).toBe(false);
     expect(body.checks).toHaveLength(4);
     expect(body.checks.find(({ name }) => name === expectedCheck)?.ok).toBe(false);
+    const metrics = (await context.app.inject({ method: 'GET', url: '/metrics.json' })).json<{counters:Record<string,number>}>();
+    expect(metrics.counters.verify_failures_total).toBe(1);
   });
 
   it('returns 404 for an unknown or cross-tenant dataset', async () => {

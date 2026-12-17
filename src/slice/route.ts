@@ -6,6 +6,7 @@ import type { SqliteDatabase } from '../db/index.js';
 import { BlobStore } from '../blob/index.js';
 import {
   MalformedPayloadError,
+  HttpError,
   NotFoundError,
   ValidationError,
 } from '../errors.js';
@@ -147,6 +148,12 @@ export function registerSliceRoutes(
   db: SqliteDatabase,
   config: AppConfig,
 ): void {
+  const metrics = app.metrics;
+  app.addHook('onError', async (request, _reply, error) => {
+    if (request.routeOptions.url !== '/v1/sessions/:id/slice') return;
+    const reason = error instanceof HttpError ? error.message : 'internal_error';
+    metrics.increment('ingest_rejected_total', { reason });
+  });
   const blobStore = new BlobStore(config.DATA_DIR, config.MAX_CHUNK_BYTES);
 
   app.get<{
@@ -218,6 +225,9 @@ export function registerSliceRoutes(
             })}\n`;
           }
         } finally {
+          const durationSeconds = (performance.now() - started) / 1000;
+          metrics.observe('slice_query_duration_seconds', durationSeconds);
+          metrics.observe('slice_chunks_touched', chunksTouched);
           request.log.info(
             {
               slice_duration_ms: Number(

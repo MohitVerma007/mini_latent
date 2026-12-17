@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import type { SqliteDatabase } from '../db/index.js';
-import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
+import { ConflictError, HttpError, NotFoundError, ValidationError } from '../errors.js';
 import { BlobStore } from '../blob/index.js';
 import { timestampBound } from '../index/timestampStorage.js';
 import { encodeTimestamp } from '../index/timestampStorage.js';
@@ -24,11 +24,19 @@ let exportQueue: Promise<void> = Promise.resolve();
 
 export function registerDatasetRoutes(app: FastifyInstance, db: SqliteDatabase, config: AppConfig): void {
   const blobs = new BlobStore(config.DATA_DIR, config.MAX_CHUNK_BYTES);
+  const metrics = app.metrics;
+  app.addHook('onError', async (request, _reply, error) => {
+    if (request.method !== 'POST' || request.routeOptions.url !== '/v1/datasets') return;
+    metrics.increment('dataset_exports_total', { outcome: 'error' });
+    metrics.increment('ingest_rejected_total', { reason: error instanceof HttpError ? error.message : 'dataset_error' });
+  });
   app.get<{ Params: { id: string } }>('/v1/datasets/:id/verify', async (request) => {
     if (request.tenant === null) throw new ValidationError('invalid_tenant');
     const row = db.prepare('SELECT path FROM datasets WHERE tenant_id = ? AND id = ?').get(request.tenant, request.params.id) as {path:string} | undefined;
     if (!row) throw new NotFoundError('not_found');
-    return verifyDataset(db, request.tenant, request.params.id, row.path);
+    const report = await verifyDataset(db, request.tenant, request.params.id, row.path);
+    if (!report.ok) metrics.increment('verify_failures_total');
+    return report;
   });
 
   app.post('/v1/datasets', async (request, reply) => {
@@ -89,6 +97,7 @@ export function registerDatasetRoutes(app: FastifyInstance, db: SqliteDatabase, 
         await rm(tempDir, { recursive: true, force: true });
         if (existing.manifest_json !== manifestJson) throw new Error('Dataset id collision');
         markAuditNoop(request);
+        metrics.increment('dataset_exports_total', { outcome: 'noop' });
         return reply.code(200).send({ dataset_id: id });
       }
       const mf = await open(join(tempDir, 'manifest.json'), 'wx');
@@ -112,10 +121,11 @@ export function registerDatasetRoutes(app: FastifyInstance, db: SqliteDatabase, 
       } catch (error) {
         const row = db.prepare('SELECT manifest_json FROM datasets WHERE tenant_id = ? AND id = ?').get(tenant, id) as {manifest_json:string} | undefined;
         if (!row && publishedByThisRequest) await rm(finalDir, { recursive: true, force: true });
-        if (row?.manifest_json === manifestJson) { markAuditNoop(request); return reply.code(200).send({ dataset_id: id }); }
+        if (row?.manifest_json === manifestJson) { markAuditNoop(request); metrics.increment('dataset_exports_total', { outcome: 'noop' }); return reply.code(200).send({ dataset_id: id }); }
         throw error;
       }
       request.auditAttempted = true;
+      metrics.increment('dataset_exports_total', { outcome: 'ok' });
       return reply.code(200).send({ dataset_id: id });
     } finally { release(); }
   });

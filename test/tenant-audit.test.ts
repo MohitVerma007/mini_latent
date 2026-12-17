@@ -129,13 +129,16 @@ describe('tenant middleware and audit', () => {
     );
   });
 
-  it('allows exempt health and metrics paths without a tenant header', async () => {
+  it('allows health and metrics paths without a tenant header', async () => {
     const { app } = makeApp();
     expect(
       (await app.inject({ method: 'GET', url: '/healthz' })).statusCode,
     ).toBe(200);
     expect(
       (await app.inject({ method: 'GET', url: '/metrics' })).statusCode,
-    ).toBe(404);
+    ).toBe(200);
+    expect(
+      (await app.inject({ method: 'GET', url: '/metrics.json' })).statusCode,
+    ).toBe(200);
   });
 });

@@ -54,3 +54,8 @@
 
 - Verification returns four stable checks (`dataset_manifest`, `source_chunks`, `session_manifests`, `dataset_data`) and runs them independently so one corrupt input does not hide the remaining findings.
 - Source and data blobs are hashed through read streams. The CLI opens the configured `DATA_DIR/mini-latent.sqlite`, the same database path used by the server entrypoint.
+
+## Task 13 — Metrics
+
+- Metrics are process-local and omit tenant labels to avoid high-cardinality tenant data. `/metrics` exposes Prometheus text; `/metrics.json` returns the same counters/gauges plus interpolated p50/p99 histogram estimates for tests and simple clients.
+- Repeated chunk and finalize operations increment the shared retry counter; dataset exports use an `outcome` label so successful creation and idempotent reuse remain distinguishable.

@@ -10,6 +10,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
 import { canonicalJson } from '../util/canonicalJson.js';
 import { markAuditNoop } from '../tenant/index.js';
 import { createHash } from 'node:crypto';
+import { HttpError } from '../errors.js';
 
 const streamsSchema = z
   .object({
@@ -32,6 +33,7 @@ export function registerSessionRoutes(
   db: SqliteDatabase,
   faultPoints: FaultPoints = createEnvironmentFaultPoints(),
 ): void {
+  const metrics = app.metrics;
   app.post('/v1/sessions', async (request, reply) => {
     const parsed = createSessionSchema.safeParse(request.body);
     if (!parsed.success) throw new ValidationError('invalid_session_body');
@@ -111,6 +113,7 @@ export function registerSessionRoutes(
   app.post<{ Params: { id: string } }>(
     '/v1/sessions/:id/finalize',
     async (request, reply) => {
+      try {
       const parsed = finalizeSessionSchema.safeParse(request.body);
       if (!parsed.success) throw new ValidationError('invalid_finalize_body');
       if (request.tenant === null) throw new ValidationError('invalid_tenant');
@@ -213,10 +216,16 @@ export function registerSessionRoutes(
 
       if (result === 'noop') {
         markAuditNoop(request);
+        metrics.increment('ingest_retries_total');
         return reply.code(200).send();
       }
       request.auditAttempted = true;
       return reply.code(200).send();
+      } catch (error) {
+        const reason = error instanceof HttpError ? error.message : 'finalize_error';
+        metrics.increment('ingest_rejected_total', { reason });
+        throw error;
+      }
     },
   );
 }

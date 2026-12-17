@@ -67,3 +67,8 @@
 
 - Verification runs every integrity check and reports independent results: canonical manifest identity, every referenced source blob, each recomputed session chunk manifest, and streamed dataset content hash.
 - Verification reads tenant scoped database rows and hashes files incrementally; any failed or unreadable input produces `ok: false` without suppressing the other checks.
+
+## Task 13 — Metrics
+
+- Metrics are process-local, do not include tenant labels, and expose stable Prometheus counters, gauges, and histograms; retries and rejected outcomes are recorded exactly once at their route boundary.
+- In-flight and open-session gauges reflect current state, while slice latency and touched-chunk histograms observe completed responses.
