@@ -22,3 +22,8 @@
 
 - Each new upload attempt writes to a unique blob path. The SQLite transaction rechecks the offset and key; if another request committed first, the losing attempt is removed. This prevents concurrent uploads from replacing the winner's blob.
 - The upload rejects indices at or beyond the session's declared stream count with 409 `unexpected_chunk`.
+
+## Task 07 — Crash recovery
+
+- Startup reconciliation runs after migrations and before the production listener opens. Chunk paths are resolved using the same process working directory as upload, while orphan scanning is restricted to `DATA_DIR/blobs`.
+- The `corrupt` session flag is sticky: once a committed chunk is missing or has a size mismatch, later repair does not silently clear the integrity warning.

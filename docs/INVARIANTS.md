@@ -36,3 +36,8 @@
 - Only chunk PUT requests hold in-flight slots; HEAD and GET requests remain available during overload.
 - The limiter never exceeds its configured maximum and releases each acquired slot once on completion, failure, timeout, or abort.
 - A full limiter returns 429 with `Retry-After` before the request body reaches the chunk handler.
+
+## Task 07 — Crash recovery
+
+- Chunk acknowledgment order is: stream body to a unique temp file while hashing and enforcing the cap; fsync and close the file; atomically rename to the final blob path; sync the containing directory where supported; insert chunk and audit rows in one SQLite transaction with `synchronous=FULL`; commit; then send the 201 response. A crash before commit leaves no acknowledged chunk and reconciliation removes temp/orphan files; a crash after commit leaves both the row and durable blob for retry.
+- Before listening, reconciliation removes temp entries and final blobs with no chunk row. A committed row whose blob is missing or has a different size marks its tenant-scoped session corrupt.

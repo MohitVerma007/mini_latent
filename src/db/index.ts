@@ -11,3 +11,4 @@ export {
   type FaultPointName,
   type FaultPoints,
 } from './faultPoints.js';
+export { reconcileStorage } from './reconcile.js';

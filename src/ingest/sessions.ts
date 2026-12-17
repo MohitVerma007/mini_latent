@@ -57,10 +57,15 @@ export function registerSessionRoutes(
     if (request.tenant === null) throw new ValidationError('invalid_tenant');
     const session = db
       .prepare(
-        'SELECT id, state, expected_json FROM sessions WHERE tenant_id = ? AND id = ?',
+        'SELECT id, state, expected_json, corrupt FROM sessions WHERE tenant_id = ? AND id = ?',
       )
       .get(request.tenant, request.params.id) as
-      | { id: string; state: 'OPEN' | 'FINALIZED'; expected_json: string }
+      | {
+          id: string;
+          state: 'OPEN' | 'FINALIZED';
+          expected_json: string;
+          corrupt: number;
+        }
       | undefined;
     if (!session) throw new NotFoundError('not_found');
 
@@ -88,6 +93,7 @@ export function registerSessionRoutes(
       state: session.state,
       expected,
       committed,
+      corrupt: session.corrupt === 1,
     };
   });
 }

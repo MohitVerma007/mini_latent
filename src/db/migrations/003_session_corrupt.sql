@@ -1,0 +1,2 @@
+ALTER TABLE sessions
+ADD COLUMN corrupt INTEGER NOT NULL DEFAULT 0 CHECK (corrupt IN (0, 1));

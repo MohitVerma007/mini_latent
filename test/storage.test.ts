@@ -65,6 +65,7 @@ describe('SQLite storage', () => {
     expect(firstApplied).toEqual([
       { version: 1, name: '001_initial.sql' },
       { version: 2, name: '002_audit_append_only.sql' },
+      { version: 3, name: '003_session_corrupt.sql' },
     ]);
     db.close();
   });

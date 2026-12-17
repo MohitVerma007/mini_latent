@@ -51,6 +51,7 @@ describe('session lifecycle', () => {
       state: 'OPEN',
       expected: { cam: 3, imu: 5 },
       committed: { cam: 1, imu: 0 },
+      corrupt: false,
     });
     expect(db.prepare('SELECT COUNT(*) AS count FROM audit_log').get()).toEqual(
       { count: 1 },
