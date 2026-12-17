@@ -41,3 +41,8 @@
 
 - Chunk acknowledgment order is: stream body to a unique temp file while hashing and enforcing the cap; fsync and close the file; atomically rename to the final blob path; sync the containing directory where supported; insert chunk and audit rows in one SQLite transaction with `synchronous=FULL`; commit; then send the 201 response. A crash before commit leaves no acknowledged chunk and reconciliation removes temp/orphan files; a crash after commit leaves both the row and durable blob for retry.
 - Before listening, reconciliation removes temp entries and final blobs with no chunk row. A committed row whose blob is missing or has a different size marks its tenant-scoped session corrupt.
+
+## Task 08 — Atomic finalization
+
+- Finalization verifies contiguous expected chunk coverage and the deterministic manifest, stores the manifest and changes OPEN to FINALIZED in one SQLite transaction; its success audit row commits in that transaction too. A transaction crash exposes either the prior OPEN row or the complete FINALIZED row, never a partial transition.
+- The finalization manifest uses canonical JSON with recursively sorted object keys and rejects non-JSON numeric/undefined values before hashing.

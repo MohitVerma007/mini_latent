@@ -27,3 +27,8 @@
 
 - Startup reconciliation runs after migrations and before the production listener opens. Chunk paths are resolved using the same process working directory as upload, while orphan scanning is restricted to `DATA_DIR/blobs`.
 - The `corrupt` session flag is sticky: once a committed chunk is missing or has a size mismatch, later repair does not silently clear the integrity warning.
+
+## Task 08 — Atomic finalization
+
+- The server hashes a canonical compact JSON array of all committed `{stream, idx, sha256, bytes}` rows, ordered by stream then chunk index. Explicit finalize succeeds with HTTP 200; a same-manifest retry also returns 200 and is recorded as an audit `noop`.
+- The finalize mutation and its success audit row share one SQLite transaction. A fault point immediately before transaction commit is used to prove restart rollback behavior.

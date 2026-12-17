@@ -3,6 +3,7 @@ export const faultPointNames = [
   'afterRename',
   'beforeDbCommit',
   'afterDbCommit',
+  'beforeFinalizeCommit',
 ] as const;
 export type FaultPointName = (typeof faultPointNames)[number];
 
