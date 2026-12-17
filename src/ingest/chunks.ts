@@ -20,6 +20,7 @@ import {
 } from '../errors.js';
 import { markAuditNoop } from '../tenant/index.js';
 import { parseChunk } from '../index/parseChunk.js';
+import { encodeTimestamp } from '../index/timestampStorage.js';
 import { InflightLimiter } from './inflightLimiter.js';
 
 type StreamName = 'cam' | 'imu' | 'log';
@@ -307,7 +308,9 @@ export function registerChunkRoutes(
           if (idx >= currentCount)
             throw new ConflictError('unexpected_chunk', {});
 
-          if (tMin !== null) {
+          const storedTMin = tMin === null ? null : encodeTimestamp(tMin);
+          const storedTMax = tMax === null ? null : encodeTimestamp(tMax);
+          if (storedTMin !== null) {
             const previous = db
               .prepare(
                 `SELECT t_max FROM chunks
@@ -317,7 +320,7 @@ export function registerChunkRoutes(
               )
               .safeIntegers()
               .get(tenant, session.id, stream) as { t_max: bigint } | undefined;
-            if (previous && tMin < previous.t_max)
+            if (previous && storedTMin < previous.t_max)
               throw new NonMonotonicError();
           }
 
@@ -333,8 +336,8 @@ export function registerChunkRoutes(
             stored.sha256,
             stored.bytes,
             currentProgress.bytes,
-            tMin,
-            tMax,
+            storedTMin,
+            storedTMax,
             recordCount,
             stored.path,
           );
@@ -350,7 +353,7 @@ export function registerChunkRoutes(
               stream,
               idx,
               entry.record_idx,
-              entry.ts,
+              encodeTimestamp(entry.ts),
               entry.offset_in_chunk,
             );
           }

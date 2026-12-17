@@ -3,6 +3,7 @@ import { parseConfig } from '../src/config.js';
 import { buildApp } from '../src/server.js';
 import { openDatabase, type SqliteDatabase } from '../src/db/index.js';
 import { findChunks, seekOffset } from '../src/index/chunkIndex.js';
+import { encodeTimestamp } from '../src/index/timestampStorage.js';
 
 const apps: Awaited<ReturnType<typeof buildApp>>[] = [];
 const databases: SqliteDatabase[] = [];
@@ -50,8 +51,8 @@ describe('sparse chunk time index', () => {
           idx,
           'a'.repeat(64),
           idx,
-          idx * 10,
-          idx * 10,
+          encodeTimestamp(BigInt(idx * 10)),
+          encodeTimestamp(BigInt(idx * 10)),
         );
     });
     transaction();
@@ -77,7 +78,13 @@ describe('sparse chunk time index', () => {
          WHERE tenant_id = ? AND session_id = ? AND stream = ?
            AND t_min <= ? AND t_max >= ? ORDER BY idx`,
       )
-      .all('tenant-a', sessionId, 'cam', 5010, 4990) as Array<{
+      .all(
+        'tenant-a',
+        sessionId,
+        'cam',
+        encodeTimestamp(5010n),
+        encodeTimestamp(4990n),
+      ) as Array<{
       detail: string;
     }>;
     expect(plan.some((row) => row.detail.includes('idx_chunks_time'))).toBe(
@@ -91,8 +98,14 @@ describe('sparse chunk time index', () => {
     db.prepare(
       `INSERT INTO chunks
        (tenant_id, session_id, stream, idx, sha256, bytes, byte_start, t_min, t_max, records, path)
-       VALUES (?, ?, 'cam', 0, ?, 1200, 0, 0, 99, 100, 'blob')`,
-    ).run('tenant-a', sessionId, 'a'.repeat(64));
+       VALUES (?, ?, 'cam', 0, ?, 1200, 0, ?, ?, 100, 'blob')`,
+    ).run(
+      'tenant-a',
+      sessionId,
+      'a'.repeat(64),
+      encodeTimestamp(0n),
+      encodeTimestamp(99n),
+    );
     const insertIndex = db.prepare(
       `INSERT INTO chunk_index
        (tenant_id, session_id, stream, idx, record_idx, ts, offset_in_chunk)
@@ -103,7 +116,7 @@ describe('sparse chunk time index', () => {
         'tenant-a',
         sessionId,
         recordIdx,
-        recordIdx,
+        encodeTimestamp(BigInt(recordIdx)),
         recordIdx * 12,
       );
 

@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
 import { buildApp } from '../src/server.js';
 import { openDatabase, type SqliteDatabase } from '../src/db/index.js';
+import { findChunks } from '../src/index/chunkIndex.js';
+import { decodeTimestamp } from '../src/index/timestampStorage.js';
 
 const roots: string[] = [];
 const apps: Awaited<ReturnType<typeof buildApp>>[] = [];
@@ -302,20 +304,34 @@ describe('chunk upload and resume', () => {
       true,
     );
     expect(firstResponse.statusCode).toBe(201);
+    const storedBounds = db
+      .prepare('SELECT t_min, t_max, records FROM chunks WHERE idx = 0')
+      .safeIntegers()
+      .get() as { t_min: bigint; t_max: bigint; records: bigint };
+    expect({
+      t_min: decodeTimestamp(storedBounds.t_min),
+      t_max: decodeTimestamp(storedBounds.t_max),
+      records: Number(storedBounds.records),
+    }).toEqual({ t_min: 10n, t_max: 12n, records: 3 });
+    const sparseRows = db
+      .prepare(
+        'SELECT record_idx, ts, offset_in_chunk FROM chunk_index WHERE idx = 0 ORDER BY record_idx',
+      )
+      .safeIntegers()
+      .all() as Array<{
+      record_idx: bigint;
+      ts: bigint;
+      offset_in_chunk: bigint;
+    }>;
     expect(
-      db
-        .prepare('SELECT t_min, t_max, records FROM chunks WHERE idx = 0')
-        .get(),
-    ).toEqual({ t_min: 10, t_max: 12, records: 3 });
-    expect(
-      db
-        .prepare(
-          'SELECT record_idx, ts, offset_in_chunk FROM chunk_index WHERE idx = 0 ORDER BY record_idx',
-        )
-        .all(),
+      sparseRows.map((row) => ({
+        record_idx: Number(row.record_idx),
+        ts: decodeTimestamp(row.ts),
+        offset_in_chunk: Number(row.offset_in_chunk),
+      })),
     ).toEqual([
-      { record_idx: 0, ts: 10, offset_in_chunk: 0 },
-      { record_idx: 2, ts: 12, offset_in_chunk: 26 },
+      { record_idx: 0, ts: 10n, offset_in_chunk: 0 },
+      { record_idx: 2, ts: 12n, offset_in_chunk: 26 },
     ]);
 
     const regressing = encodeRecord(11n);
@@ -334,5 +350,31 @@ describe('chunk upload and resume', () => {
       count: 1,
     });
     expect(await listFiles(join(root, 'blobs'))).toHaveLength(1);
+  });
+
+  it('persists and queries the full unsigned 64-bit timestamp range', async () => {
+    const { app, db } = await makeContext();
+    const sessionId = await createSession(app);
+    const body = encodeRecord(0xffff_ffff_ffff_ffffn);
+    const response = await putChunk(
+      app,
+      sessionId,
+      0,
+      body,
+      'tenant-a',
+      sha256(body),
+      true,
+    );
+    expect(response.statusCode).toBe(201);
+    expect(
+      findChunks(
+        db,
+        'tenant-a',
+        sessionId,
+        'cam',
+        0xffff_ffff_ffff_ffffn,
+        0xffff_ffff_ffff_ffffn,
+      ).map((chunk) => [chunk.t_min, chunk.t_max]),
+    ).toEqual([[0xffff_ffff_ffff_ffffn, 0xffff_ffff_ffff_ffffn]]);
   });
 });
