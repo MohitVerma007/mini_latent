@@ -38,3 +38,8 @@
 - The per-record payload cap is `MAX_CHUNK_BYTES`, so it is configurable through the existing config/env setting and cannot exceed the total chunk cap. Its default is 8 MiB; the development `.env` may set a lower total cap.
 - Chunk parsing uses a second streaming pass over the synced blob. Only chunk bounds and one sparse entry per `INDEX_EVERY` records are retained until the DB transaction, keeping memory bounded by the configured chunk cap and sparse interval.
 - SQLite stores timestamps as `u64 - 2^63`, an order-preserving signed 64-bit encoding. `findChunks` and `seekOffset` accept and return the original unsigned values; this keeps the full v1 u64 range exact and indexable in SQLite.
+
+## Task 10 — Slice retrieval
+
+- Slice time ranges are half-open (`t0 <= ts < t1`), and OPEN sessions remain readable for debugging. `streams` is required and must name unique streams declared by that session.
+- NDJSON serializes `ts` as a decimal string so unsigned nanosecond timestamps remain exact beyond JavaScript's safe integer range. Query duration is recorded as a structured log field until the metrics task adds Prometheus instrumentation.

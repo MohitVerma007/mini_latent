@@ -51,3 +51,8 @@
 
 - Uploaded chunk bytes are parsed from the published blob as a stream before the SQLite commit; malformed data or cross-chunk time regression removes that attempt's blob and commits no chunk/index rows.
 - Record timestamps are non-decreasing (equal timestamps are allowed), and sparse index entries are committed atomically with their chunk metadata and audit row. Per-record payload length never exceeds `MAX_CHUNK_BYTES`.
+
+## Task 10 — Slice retrieval
+
+- Slice reads use tenant-scoped overlapping chunk selection and sparse seeks, filter timestamps to the half-open range `[t0, t1)`, and merge one current record per stream in deterministic `(timestamp, stream, sequence)` order.
+- Slice responses stream NDJSON with Node stream backpressure; payload memory is bounded by the current record per selected stream plus parser/read buffers. Only metadata for overlapping chunks is retained; decoded records for the full time window are never accumulated.

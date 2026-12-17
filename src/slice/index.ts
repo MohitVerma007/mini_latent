@@ -1,1 +1,2 @@
-// Slice lookup and streaming merge are implemented in Task 10.
+export { mergeSorted, type TimedStreamItem } from './merge.js';
+export { registerSliceRoutes } from './route.js';
