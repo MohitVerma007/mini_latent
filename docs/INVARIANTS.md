@@ -23,3 +23,10 @@
 - Session creation persists the OPEN session and its audit row in one SQLite transaction.
 - Session reads and committed-chunk counts are scoped by both tenant and session id; another tenant receives 404.
 - Session state transitions allow only OPEN to FINALIZED.
+
+## Task 05 — Chunk upload
+
+- A chunk returns 201 only after its blob is file-synced and atomically published, then its chunk row and audit row commit in one SQLite transaction.
+- Chunk keys are immutable: same-hash retries are no-ops, different hashes conflict, and concurrent attempts use unique blob paths so losers cannot overwrite the winner.
+- Each stream accepts only its next contiguous chunk index; gaps report the expected offset.
+- Chunk bodies are consumed as streams and size-limited before acknowledgment.

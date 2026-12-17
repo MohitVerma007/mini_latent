@@ -7,9 +7,18 @@ import {
   runMigrations,
   type SqliteDatabase,
 } from './db/index.js';
-import { HttpError } from './errors.js';
-import { registerSessionRoutes } from './ingest/index.js';
+import { ConflictError, HttpError } from './errors.js';
+import { registerChunkRoutes, registerSessionRoutes } from './ingest/index.js';
 import { registerTenantAudit } from './tenant/index.js';
+function isHttpStatus(error: unknown, statusCode: number): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'statusCode' in error &&
+    (error as { statusCode?: unknown }).statusCode === statusCode
+  );
+}
+
 
 export function buildApp(
   config: AppConfig,
@@ -21,9 +30,15 @@ export function buildApp(
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) {
-      void reply
-        .status(error.statusCode)
-        .send({ error: error.code, message: error.message });
+      const body =
+        error instanceof ConflictError && error.details !== undefined
+          ? { error: error.code, ...error.details }
+          : { error: error.code, message: error.message };
+      void reply.status(error.statusCode).send(body);
+      return;
+    }
+    if (isHttpStatus(error, 413)) {
+      void reply.status(413).send({ error: 'payload_too_large' });
       return;
     }
     app.log.error({ err: error }, 'Unhandled request error');
@@ -31,6 +46,7 @@ export function buildApp(
   });
 
   registerTenantAudit(app, db);
+  registerChunkRoutes(app, db, config);
   registerSessionRoutes(app, db);
   app.addHook('onClose', async () => db.close());
   app.get('/healthz', async () => ({ status: 'ok' }));

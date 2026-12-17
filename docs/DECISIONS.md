@@ -17,3 +17,8 @@
 - Idempotent mutation retries use `outcome='noop'`; handlers can mark `request.auditOutcome = 'noop'`. Other outcomes are `ok`, `rejected`, or `error` based on response status.
 - Audit insertion failure is logged at error level and fails the response (500); this favors audit completeness and availability over accepting an unaudited success. Because the general hook cannot roll back arbitrary route side effects, a future mutation handler that changes database state must include its audit insert in the same SQLite transaction.
 - Fastify's `onResponse` runs after response transmission, too late to fail a request when the audit write fails. Audit insertion therefore runs in `onSend`, before bytes are sent. GETs are intentionally not audited; only POST, PUT, PATCH, and DELETE are.
+
+## Task 05 — Chunk upload
+
+- Each new upload attempt writes to a unique blob path. The SQLite transaction rechecks the offset and key; if another request committed first, the losing attempt is removed. This prevents concurrent uploads from replacing the winner's blob.
+- The upload rejects indices at or beyond the session's declared stream count with 409 `unexpected_chunk`.
