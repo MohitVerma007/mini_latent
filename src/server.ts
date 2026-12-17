@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseConfig, type AppConfig } from './config.js';
 import {
   openDatabase,
+  reconcileStorage,
   runMigrations,
   type SqliteDatabase,
 } from './db/index.js';
