@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseConfig, type AppConfig } from './config.js';
 import {
   openDatabase,
@@ -24,7 +25,6 @@ function isHttpStatus(error: unknown, statusCode: number): boolean {
     (error as { statusCode?: unknown }).statusCode === statusCode
   );
 }
-
 
 export function buildApp(
   config: AppConfig,
@@ -56,12 +56,12 @@ export function buildApp(
     void reply.status(500).send({ error: 'internal_error' });
   });
 
-  registerMetricsRoutes(app, db);
   registerTenantAudit(app, db);
-  registerChunkRoutes(app, db, config);
-  registerDatasetRoutes(app, db, config);
   registerSessionRoutes(app, db);
+  registerChunkRoutes(app, db, config);
   registerSliceRoutes(app, db, config);
+  registerDatasetRoutes(app, db, config);
+  registerMetricsRoutes(app, db);
   app.addHook('onClose', async () => db.close());
   app.get('/healthz', async () => ({ status: 'ok' }));
   return app;
@@ -75,9 +75,11 @@ export async function main(): Promise<void> {
   await reconcileStorage(db, config.DATA_DIR);
   const app = buildApp(config, db);
   await app.listen({ port: config.PORT, host: '0.0.0.0' });
+  console.log(`Server running on http://localhost:${config.PORT}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]?.replaceAll('\\', '/')}`) {
+const entryArg = process.argv[1];
+if (entryArg && import.meta.url === pathToFileURL(resolve(entryArg)).href) {
   main().catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;

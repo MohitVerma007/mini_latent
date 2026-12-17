@@ -59,3 +59,8 @@
 
 - Metrics are process-local and omit tenant labels to avoid high-cardinality tenant data. `/metrics` exposes Prometheus text; `/metrics.json` returns the same counters/gauges plus interpolated p50/p99 histogram estimates for tests and simple clients.
 - Repeated chunk and finalize operations increment the shared retry counter; dataset exports use an `outcome` label so successful creation and idempotent reuse remain distinguishable.
+
+## Task 14 — Demo and chaos
+
+- Session creation accepts an optional UUID `session_id`; ordinary callers still receive a random UUID. The demo supplies a seeded stable id because Task 11 provenance includes session ids, so equivalent uploads in fresh databases otherwise cannot produce identical dataset ids.
+- The deterministic generator uses 30-second chunks (20 per stream) to keep upload bodies bounded while preserving exact 30 Hz, 200 Hz, and 1 Hz rates over ten minutes. The demo's no-chaos comparison uses a separate data directory and port.

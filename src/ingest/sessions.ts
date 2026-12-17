@@ -21,7 +21,10 @@ const streamsSchema = z
   .strict()
   .refine((streams) => Object.keys(streams).length > 0);
 
-const createSessionSchema = z.object({ streams: streamsSchema }).strict();
+const createSessionSchema = z.object({
+  streams: streamsSchema,
+  session_id: z.string().uuid().optional(),
+}).strict();
 const finalizeSessionSchema = z
   .object({ manifest_sha256: z.string().regex(/^[0-9a-f]{64}$/i) })
   .strict();
@@ -39,9 +42,11 @@ export function registerSessionRoutes(
     if (!parsed.success) throw new ValidationError('invalid_session_body');
     if (request.tenant === null) throw new ValidationError('invalid_tenant');
 
-    const sessionId = randomUUID();
+    const sessionId = parsed.data.session_id ?? randomUUID();
     const expectedJson = JSON.stringify(parsed.data.streams);
     const createWithAudit = db.transaction(() => {
+      const existing = db.prepare('SELECT 1 AS present FROM sessions WHERE tenant_id = ? AND id = ?').get(request.tenant, sessionId);
+      if (existing) throw new ConflictError('session_exists', {});
       db.prepare(
         `INSERT INTO sessions (tenant_id, id, state, expected_json, manifest_sha256, created_at)
          VALUES (?, ?, 'OPEN', ?, NULL, ?)`,

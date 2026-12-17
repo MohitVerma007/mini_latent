@@ -58,6 +58,20 @@ describe('session lifecycle', () => {
     );
   });
 
+  it('accepts a caller supplied stable UUID while rejecting reuse', async () => {
+    const { app } = makeApp();
+    const sessionId = '123e4567-e89b-42d3-a456-426614174000';
+    const create = () => app.inject({
+      method: 'POST', url: '/v1/sessions',
+      headers: { 'x-tenant': 'tenant-a' },
+      payload: { session_id: sessionId, streams: { cam: 1 } },
+    });
+    const first = await create();
+    expect(first.statusCode).toBe(201);
+    expect(first.json<{session_id:string}>().session_id).toBe(sessionId);
+    expect((await create()).statusCode).toBe(409);
+  });
+
   it.each([
     [{ streams: {} }],
     [{ streams: { cam: 0 } }],

@@ -72,3 +72,9 @@
 
 - Metrics are process-local, do not include tenant labels, and expose stable Prometheus counters, gauges, and histograms; retries and rejected outcomes are recorded exactly once at their route boundary.
 - In-flight and open-session gauges reflect current state, while slice latency and touched-chunk histograms observe completed responses.
+
+## Task 14 — Demo and chaos
+
+- The demo generator is seeded and produces identical chunk bytes and manifests; a client-supplied session id lets equivalent uploads in fresh data directories produce the same provenance id.
+- Chaos actions never acknowledge a lost upload as complete: after disconnect, conflict, or server restart the client resumes from the server's HEAD offset and verifies the final manifest before export.
+- The demo's ten-item checklist reports only checks it executed; any failed check makes the command exit non-zero.
