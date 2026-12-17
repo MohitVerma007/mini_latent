@@ -8,6 +8,7 @@ import {
   type SqliteDatabase,
 } from './db/index.js';
 import { HttpError } from './errors.js';
+import { registerSessionRoutes } from './ingest/index.js';
 import { registerTenantAudit } from './tenant/index.js';
 
 export function buildApp(
@@ -30,6 +31,7 @@ export function buildApp(
   });
 
   registerTenantAudit(app, db);
+  registerSessionRoutes(app, db);
   app.addHook('onClose', async () => db.close());
   app.get('/healthz', async () => ({ status: 'ok' }));
   return app;
