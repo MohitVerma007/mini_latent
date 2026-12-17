@@ -17,6 +17,7 @@ import {
   ValidationError,
 } from '../errors.js';
 import { markAuditNoop } from '../tenant/index.js';
+import { InflightLimiter } from './inflightLimiter.js';
 
 type StreamName = 'cam' | 'imu' | 'log';
 type ExpectedStreams = Partial<Record<StreamName, number>>;
@@ -77,6 +78,15 @@ function discardBody(body: unknown): void {
   if (body instanceof Readable) body.resume();
 }
 
+function releaseRequestSlot(request: {
+  inflightRelease: (() => void) | null;
+}): void {
+  const release = request.inflightRelease;
+  if (!release) return;
+  request.inflightRelease = null;
+  release();
+}
+
 function validateChunkKey(
   streamParam: string,
   idxParam: string,
@@ -108,6 +118,10 @@ export function registerChunkRoutes(
   config: AppConfig,
   faultPoints: FaultPoints = createEnvironmentFaultPoints(),
 ): void {
+  const inflightLimiter = new InflightLimiter(config.MAX_INFLIGHT);
+  app.decorate('inflightLimiter', inflightLimiter);
+  app.decorateRequest('inflightRelease', null);
+
   const blobStore = new BlobStore(
     config.DATA_DIR,
     config.MAX_CHUNK_BYTES,
@@ -118,6 +132,33 @@ export function registerChunkRoutes(
     { bodyLimit: config.MAX_CHUNK_BYTES },
     (_request, payload, done) => done(null, payload),
   );
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (
+      request.method !== 'PUT' ||
+      request.routeOptions.url !== '/v1/sessions/:id/chunks/:stream/:idx'
+    )
+      return;
+
+    if (!inflightLimiter.tryAcquire()) {
+      request.raw.resume();
+      return reply
+        .header('Retry-After', String(config.RETRY_AFTER_SECONDS))
+        .code(429)
+        .send({ error: 'overloaded' });
+    }
+
+    let released = false;
+    request.inflightRelease = () => {
+      if (released) return;
+      released = true;
+      inflightLimiter.release();
+    };
+    request.raw.once('aborted', () => releaseRequestSlot(request));
+  });
+  app.addHook('onError', async (request) => releaseRequestSlot(request));
+  app.addHook('onTimeout', async (request) => releaseRequestSlot(request));
+  app.addHook('onResponse', async (request) => releaseRequestSlot(request));
 
   app.head<{ Params: { id: string }; Querystring: { stream?: string } }>(
     '/v1/sessions/:id/chunks',
@@ -144,145 +185,151 @@ export function registerChunkRoutes(
   app.put<{
     Params: { id: string; stream: string; idx: string };
   }>('/v1/sessions/:id/chunks/:stream/:idx', async (request, reply) => {
-    const tenant = requireTenant(request);
-    const session = readSession(db, tenant, request.params.id);
-    if (session.state === 'FINALIZED') {
-      discardBody(request.body);
-      throw new ConflictError('finalized', {});
-    }
-    const { stream, idx } = validateChunkKey(
-      request.params.stream,
-      request.params.idx,
-    );
-    const declaredHash = readHashHeader(request.headers['x-chunk-sha256']);
-
-    const expected = expectedStreams(session);
-    const expectedCount = expected[stream];
-    if (expectedCount === undefined) {
-      discardBody(request.body);
-      throw new ValidationError('invalid_stream');
-    }
-    const progress = readProgress(db, tenant, session.id, stream);
-    if (idx < progress.offset) {
-      const existing = db
-        .prepare(
-          `SELECT sha256 FROM chunks
-           WHERE tenant_id = ? AND session_id = ? AND stream = ? AND idx = ?`,
-        )
-        .get(tenant, session.id, stream, idx) as { sha256: string } | undefined;
-      discardBody(request.body);
-      if (existing?.sha256 === declaredHash) {
-        markAuditNoop(request);
-        return reply.code(200).send();
-      }
-      throw new ConflictError('hash_conflict', {});
-    }
-    if (idx > progress.offset) {
-      discardBody(request.body);
-      throw new ConflictError('gap', { expected_offset: progress.offset });
-    }
-    if (idx >= expectedCount) {
-      discardBody(request.body);
-      throw new ConflictError('unexpected_chunk', {});
-    }
-
-    const body = request.body;
-    if (!(body instanceof Readable)) {
-      throw new ValidationError('raw_chunk_body_required');
-    }
-    const blobPath = join(
-      config.DATA_DIR,
-      'blobs',
-      tenant,
-      session.id,
-      stream,
-      `${idx}-${randomUUID()}.chunk`,
-    );
-
-    let committed = false;
     try {
-      await mkdir(join(config.DATA_DIR, 'blobs'), { recursive: true });
-      const stored = await blobStore.put(body, blobPath);
-      if (stored.sha256 !== declaredHash) {
-        await rm(blobPath, { force: true });
-        throw new ValidationError('hash_mismatch');
+      const tenant = requireTenant(request);
+      const session = readSession(db, tenant, request.params.id);
+      if (session.state === 'FINALIZED') {
+        discardBody(request.body);
+        throw new ConflictError('finalized', {});
+      }
+      const { stream, idx } = validateChunkKey(
+        request.params.stream,
+        request.params.idx,
+      );
+      const declaredHash = readHashHeader(request.headers['x-chunk-sha256']);
+
+      const expected = expectedStreams(session);
+      const expectedCount = expected[stream];
+      if (expectedCount === undefined) {
+        discardBody(request.body);
+        throw new ValidationError('invalid_stream');
+      }
+      const progress = readProgress(db, tenant, session.id, stream);
+      if (idx < progress.offset) {
+        const existing = db
+          .prepare(
+            `SELECT sha256 FROM chunks
+           WHERE tenant_id = ? AND session_id = ? AND stream = ? AND idx = ?`,
+          )
+          .get(tenant, session.id, stream, idx) as
+          { sha256: string } | undefined;
+        discardBody(request.body);
+        if (existing?.sha256 === declaredHash) {
+          markAuditNoop(request);
+          return reply.code(200).send();
+        }
+        throw new ConflictError('hash_conflict', {});
+      }
+      if (idx > progress.offset) {
+        discardBody(request.body);
+        throw new ConflictError('gap', { expected_offset: progress.offset });
+      }
+      if (idx >= expectedCount) {
+        discardBody(request.body);
+        throw new ConflictError('unexpected_chunk', {});
       }
 
-      const result = db.transaction(() => {
-        const currentSession = readSession(db, tenant, session.id);
-        if (currentSession.state === 'FINALIZED') {
-          throw new ConflictError('finalized', {});
-        }
-        const currentExpected = expectedStreams(currentSession);
-        const currentCount = currentExpected[stream];
-        if (currentCount === undefined)
-          throw new ValidationError('invalid_stream');
-        const currentProgress = readProgress(db, tenant, session.id, stream);
-        if (idx < currentProgress.offset) {
-          const existing = db
-            .prepare(
-              `SELECT sha256 FROM chunks
-               WHERE tenant_id = ? AND session_id = ? AND stream = ? AND idx = ?`,
-            )
-            .get(tenant, session.id, stream, idx) as
-            { sha256: string } | undefined;
-          if (existing?.sha256 === declaredHash) return 'noop' as const;
-          throw new ConflictError('hash_conflict', {});
-        }
-        if (idx > currentProgress.offset) {
-          throw new ConflictError('gap', {
-            expected_offset: currentProgress.offset,
-          });
-        }
-        if (idx >= currentCount)
-          throw new ConflictError('unexpected_chunk', {});
+      const body = request.body;
+      if (!(body instanceof Readable)) {
+        throw new ValidationError('raw_chunk_body_required');
+      }
+      const blobPath = join(
+        config.DATA_DIR,
+        'blobs',
+        tenant,
+        session.id,
+        stream,
+        `${idx}-${randomUUID()}.chunk`,
+      );
 
-        db.prepare(
-          `INSERT INTO chunks
+      let committed = false;
+      try {
+        await mkdir(join(config.DATA_DIR, 'blobs'), { recursive: true });
+        const stored = await blobStore.put(body, blobPath);
+        if (stored.sha256 !== declaredHash) {
+          await rm(blobPath, { force: true });
+          throw new ValidationError('hash_mismatch');
+        }
+
+        const result = db.transaction(() => {
+          const currentSession = readSession(db, tenant, session.id);
+          if (currentSession.state === 'FINALIZED') {
+            throw new ConflictError('finalized', {});
+          }
+          const currentExpected = expectedStreams(currentSession);
+          const currentCount = currentExpected[stream];
+          if (currentCount === undefined)
+            throw new ValidationError('invalid_stream');
+          const currentProgress = readProgress(db, tenant, session.id, stream);
+          if (idx < currentProgress.offset) {
+            const existing = db
+              .prepare(
+                `SELECT sha256 FROM chunks
+               WHERE tenant_id = ? AND session_id = ? AND stream = ? AND idx = ?`,
+              )
+              .get(tenant, session.id, stream, idx) as
+              { sha256: string } | undefined;
+            if (existing?.sha256 === declaredHash) return 'noop' as const;
+            throw new ConflictError('hash_conflict', {});
+          }
+          if (idx > currentProgress.offset) {
+            throw new ConflictError('gap', {
+              expected_offset: currentProgress.offset,
+            });
+          }
+          if (idx >= currentCount)
+            throw new ConflictError('unexpected_chunk', {});
+
+          db.prepare(
+            `INSERT INTO chunks
            (tenant_id, session_id, stream, idx, sha256, bytes, byte_start, t_min, t_max, records, path)
            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
-        ).run(
-          tenant,
-          session.id,
-          stream,
-          idx,
-          stored.sha256,
-          stored.bytes,
-          currentProgress.bytes,
-          stored.path,
-        );
-        db.prepare(
-          `INSERT INTO audit_log
+          ).run(
+            tenant,
+            session.id,
+            stream,
+            idx,
+            stored.sha256,
+            stored.bytes,
+            currentProgress.bytes,
+            stored.path,
+          );
+          db.prepare(
+            `INSERT INTO audit_log
            (ts, tenant_id, method, path, request_id, status, outcome, detail_json)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          new Date().toISOString(),
-          tenant,
-          request.method,
-          request.url,
-          request.id,
-          201,
-          'ok',
-          '{}',
-        );
-        faultPoints.hit('beforeDbCommit');
-        return 'created' as const;
-      })();
+          ).run(
+            new Date().toISOString(),
+            tenant,
+            request.method,
+            request.url,
+            request.id,
+            201,
+            'ok',
+            '{}',
+          );
+          faultPoints.hit('beforeDbCommit');
+          return 'created' as const;
+        })();
 
-      if (result === 'noop') {
-        await rm(blobPath, { force: true });
-        markAuditNoop(request);
-        return reply.code(200).send();
+        if (result === 'noop') {
+          await rm(blobPath, { force: true });
+          markAuditNoop(request);
+          return reply.code(200).send();
+        }
+        committed = true;
+        request.auditAttempted = true;
+        faultPoints.hit('afterDbCommit');
+        return reply.code(201).send();
+      } catch (error) {
+        if (!committed)
+          await rm(blobPath, { force: true }).catch(() => undefined);
+        if (error instanceof BlobSizeLimitError)
+          throw new PayloadTooLargeError();
+        throw error;
       }
-      committed = true;
-      request.auditAttempted = true;
-      faultPoints.hit('afterDbCommit');
-      return reply.code(201).send();
-    } catch (error) {
-      if (!committed)
-        await rm(blobPath, { force: true }).catch(() => undefined);
-      if (error instanceof BlobSizeLimitError) throw new PayloadTooLargeError();
-      throw error;
+    } finally {
+      releaseRequestSlot(request);
     }
   });
 }

@@ -30,3 +30,9 @@
 - Chunk keys are immutable: same-hash retries are no-ops, different hashes conflict, and concurrent attempts use unique blob paths so losers cannot overwrite the winner.
 - Each stream accepts only its next contiguous chunk index; gaps report the expected offset.
 - Chunk bodies are consumed as streams and size-limited before acknowledgment.
+
+## Task 06 — Backpressure
+
+- Only chunk PUT requests hold in-flight slots; HEAD and GET requests remain available during overload.
+- The limiter never exceeds its configured maximum and releases each acquired slot once on completion, failure, timeout, or abort.
+- A full limiter returns 429 with `Retry-After` before the request body reaches the chunk handler.
