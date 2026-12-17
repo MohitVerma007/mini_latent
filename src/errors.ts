@@ -53,3 +53,10 @@ export class MalformedPayloadError extends HttpError {
     super('malformed_payload', message);
   }
 }
+
+export class NonMonotonicError extends HttpError {
+  readonly statusCode = 422;
+  constructor() {
+    super('non_monotonic', 'non_monotonic');
+  }
+}

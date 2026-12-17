@@ -17,7 +17,11 @@ const config: AppConfig = {
   INDEX_EVERY: 64,
 };
 const app = buildApp(config, openDatabase(`${dataDir}/mini-latent.sqlite`));
-const body = Buffer.from('durable chunk');
+const payload = Buffer.from('durable chunk');
+const header = Buffer.alloc(12);
+header.writeBigUInt64BE(1n, 0);
+header.writeUInt32BE(payload.length, 8);
+const body = Buffer.concat([header, payload]);
 await app.inject({
   method: 'PUT',
   url: `/v1/sessions/${sessionId}/chunks/cam/0`,

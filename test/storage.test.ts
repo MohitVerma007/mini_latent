@@ -66,6 +66,7 @@ describe('SQLite storage', () => {
       { version: 1, name: '001_initial.sql' },
       { version: 2, name: '002_audit_append_only.sql' },
       { version: 3, name: '003_session_corrupt.sql' },
+      { version: 4, name: '004_chunk_index.sql' },
     ]);
     db.close();
   });

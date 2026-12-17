@@ -12,7 +12,7 @@ const roots: string[] = [];
 const apps: Awaited<ReturnType<typeof buildApp>>[] = [];
 const databases: SqliteDatabase[] = [];
 
-async function makeContext(maxChunkBytes = 1024) {
+async function makeContext(maxChunkBytes = 1024, indexEvery = 64) {
   const root = await mkdtemp(join(tmpdir(), 'mini-latent-upload-'));
   roots.push(root);
   const db = openDatabase(':memory:');
@@ -20,6 +20,7 @@ async function makeContext(maxChunkBytes = 1024) {
   const config = parseConfig({
     DATA_DIR: root,
     MAX_CHUNK_BYTES: String(maxChunkBytes),
+    INDEX_EVERY: String(indexEvery),
   });
   const app = buildApp(config, db);
   apps.push(app);
@@ -45,25 +46,40 @@ function sha256(body: Uint8Array): string {
   return createHash('sha256').update(body).digest('hex');
 }
 
+function encodeRecord(
+  ts: bigint,
+  payload: Uint8Array = Buffer.from('x'),
+): Buffer {
+  const header = Buffer.alloc(12);
+  header.writeBigUInt64BE(ts, 0);
+  header.writeUInt32BE(payload.byteLength, 8);
+  return Buffer.concat([header, Buffer.from(payload)]);
+}
+
 function putChunk(
   app: Awaited<ReturnType<typeof buildApp>>,
   sessionId: string,
   idx: number,
   body: Buffer | Readable,
   tenant = 'tenant-a',
-  hash = body instanceof Buffer
-    ? sha256(body)
-    : sha256(Buffer.from('interrupted')),
+  hash?: string,
+  alreadyEncoded = false,
 ) {
+  const encodedBody =
+    body instanceof Buffer && !alreadyEncoded ? encodeRecord(1n, body) : body;
   return app.inject({
     method: 'PUT',
     url: `/v1/sessions/${sessionId}/chunks/cam/${idx}`,
     headers: {
       'content-type': 'application/octet-stream',
       'x-tenant': tenant,
-      'x-chunk-sha256': hash,
+      'x-chunk-sha256':
+        hash ??
+        (encodedBody instanceof Buffer
+          ? sha256(encodedBody)
+          : sha256(encodeRecord(1n, Buffer.from('interrupted')))),
     },
-    payload: body,
+    payload: encodedBody,
   });
 }
 
@@ -112,7 +128,7 @@ describe('chunk upload and resume', () => {
     });
     expect(head.statusCode).toBe(200);
     expect(head.headers['x-committed-offset']).toBe('3');
-    expect(head.headers['x-committed-bytes']).toBe('21');
+    expect(head.headers['x-committed-bytes']).toBe('57');
 
     for (let idx = 3; idx < 5; idx++) {
       const body = Buffer.from(`chunk-${idx}`);
@@ -124,7 +140,7 @@ describe('chunk upload and resume', () => {
       headers: { 'x-tenant': 'tenant-a' },
     });
     expect(completed.headers['x-committed-offset']).toBe('5');
-    expect(completed.headers['x-committed-bytes']).toBe('35');
+    expect(completed.headers['x-committed-bytes']).toBe('95');
   });
 
   it('returns 200 for the same hash without rewriting the blob', async () => {
@@ -160,7 +176,7 @@ describe('chunk upload and resume', () => {
     const row = db.prepare('SELECT path FROM chunks WHERE idx = 0').get() as {
       path: string;
     };
-    expect(await readFile(row.path)).toEqual(original);
+    expect(await readFile(row.path)).toEqual(encodeRecord(1n, original));
   });
 
   it('rejects a gap and reports the expected offset', async () => {
@@ -245,5 +261,78 @@ describe('chunk upload and resume', () => {
         )
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('rejects malformed records without persisting a blob or chunk row', async () => {
+    const { app, db, root } = await makeContext();
+    const sessionId = await createSession(app);
+    const malformed = Buffer.alloc(12);
+    malformed.writeUInt32BE(4, 8);
+    const response = await putChunk(
+      app,
+      sessionId,
+      0,
+      malformed,
+      'tenant-a',
+      sha256(malformed),
+      true,
+    );
+    expect(response.statusCode).toBe(422);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM chunks').get()).toEqual({
+      count: 0,
+    });
+    expect(await listFiles(join(root, 'blobs'))).toEqual([]);
+  });
+
+  it('stores chunk bounds and a sparse index, and rejects cross-chunk time regression', async () => {
+    const { app, db, root } = await makeContext(1024, 2);
+    const sessionId = await createSession(app);
+    const first = Buffer.concat([
+      encodeRecord(10n),
+      encodeRecord(11n),
+      encodeRecord(12n),
+    ]);
+    const firstResponse = await putChunk(
+      app,
+      sessionId,
+      0,
+      first,
+      'tenant-a',
+      sha256(first),
+      true,
+    );
+    expect(firstResponse.statusCode).toBe(201);
+    expect(
+      db
+        .prepare('SELECT t_min, t_max, records FROM chunks WHERE idx = 0')
+        .get(),
+    ).toEqual({ t_min: 10, t_max: 12, records: 3 });
+    expect(
+      db
+        .prepare(
+          'SELECT record_idx, ts, offset_in_chunk FROM chunk_index WHERE idx = 0 ORDER BY record_idx',
+        )
+        .all(),
+    ).toEqual([
+      { record_idx: 0, ts: 10, offset_in_chunk: 0 },
+      { record_idx: 2, ts: 12, offset_in_chunk: 26 },
+    ]);
+
+    const regressing = encodeRecord(11n);
+    const rejected = await putChunk(
+      app,
+      sessionId,
+      1,
+      regressing,
+      'tenant-a',
+      sha256(regressing),
+      true,
+    );
+    expect(rejected.statusCode).toBe(422);
+    expect(rejected.json()).toEqual({ error: 'non_monotonic' });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM chunks').get()).toEqual({
+      count: 1,
+    });
+    expect(await listFiles(join(root, 'blobs'))).toHaveLength(1);
   });
 });

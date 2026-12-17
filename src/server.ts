@@ -8,7 +8,7 @@ import {
   runMigrations,
   type SqliteDatabase,
 } from './db/index.js';
-import { ConflictError, HttpError } from './errors.js';
+import { ConflictError, HttpError, NonMonotonicError } from './errors.js';
 import { registerChunkRoutes, registerSessionRoutes } from './ingest/index.js';
 import { registerTenantAudit } from './tenant/index.js';
 function isHttpStatus(error: unknown, statusCode: number): boolean {
@@ -30,6 +30,10 @@ export function buildApp(
   app.decorate('config', config);
 
   app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof NonMonotonicError) {
+      void reply.status(error.statusCode).send({ error: error.code });
+      return;
+    }
     if (error instanceof HttpError) {
       const body =
         error instanceof ConflictError && error.details !== undefined

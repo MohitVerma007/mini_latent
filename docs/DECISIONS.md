@@ -32,3 +32,8 @@
 
 - The server hashes a canonical compact JSON array of all committed `{stream, idx, sha256, bytes}` rows, ordered by stream then chunk index. Explicit finalize succeeds with HTTP 200; a same-manifest retry also returns 200 and is recorded as an audit `noop`.
 - The finalize mutation and its success audit row share one SQLite transaction. A fault point immediately before transaction commit is used to prove restart rollback behavior.
+
+## Task 09 — Chunk parsing and index
+
+- The per-record payload cap is `MAX_CHUNK_BYTES`, so it is configurable through the existing config/env setting and cannot exceed the total chunk cap. Its default is 8 MiB; the development `.env` may set a lower total cap.
+- Chunk parsing uses a second streaming pass over the synced blob. Only chunk bounds and one sparse entry per `INDEX_EVERY` records are retained until the DB transaction, keeping memory bounded by the configured chunk cap and sparse interval.

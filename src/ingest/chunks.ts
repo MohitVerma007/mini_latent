@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,9 +15,11 @@ import {
   ConflictError,
   NotFoundError,
   PayloadTooLargeError,
+  NonMonotonicError,
   ValidationError,
 } from '../errors.js';
 import { markAuditNoop } from '../tenant/index.js';
+import { parseChunk } from '../index/parseChunk.js';
 import { InflightLimiter } from './inflightLimiter.js';
 
 type StreamName = 'cam' | 'imu' | 'log';
@@ -251,6 +254,30 @@ export function registerChunkRoutes(
           throw new ValidationError('hash_mismatch');
         }
 
+        let recordCount = 0;
+        let tMin: bigint | null = null;
+        let tMax: bigint | null = null;
+        const sparseEntries: Array<{
+          record_idx: number;
+          ts: bigint;
+          offset_in_chunk: number;
+        }> = [];
+        for await (const record of parseChunk(
+          createReadStream(stored.path),
+          config.MAX_CHUNK_BYTES,
+        )) {
+          if (recordCount % config.INDEX_EVERY === 0) {
+            sparseEntries.push({
+              record_idx: recordCount,
+              ts: record.ts,
+              offset_in_chunk: record.offset,
+            });
+          }
+          if (tMin === null) tMin = record.ts;
+          tMax = record.ts;
+          recordCount++;
+        }
+
         const result = db.transaction(() => {
           const currentSession = readSession(db, tenant, session.id);
           if (currentSession.state === 'FINALIZED') {
@@ -280,10 +307,24 @@ export function registerChunkRoutes(
           if (idx >= currentCount)
             throw new ConflictError('unexpected_chunk', {});
 
+          if (tMin !== null) {
+            const previous = db
+              .prepare(
+                `SELECT t_max FROM chunks
+                 WHERE tenant_id = ? AND session_id = ? AND stream = ?
+                   AND t_max IS NOT NULL
+                 ORDER BY idx DESC LIMIT 1`,
+              )
+              .safeIntegers()
+              .get(tenant, session.id, stream) as { t_max: bigint } | undefined;
+            if (previous && tMin < previous.t_max)
+              throw new NonMonotonicError();
+          }
+
           db.prepare(
             `INSERT INTO chunks
            (tenant_id, session_id, stream, idx, sha256, bytes, byte_start, t_min, t_max, records, path)
-           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             tenant,
             session.id,
@@ -292,8 +333,27 @@ export function registerChunkRoutes(
             stored.sha256,
             stored.bytes,
             currentProgress.bytes,
+            tMin,
+            tMax,
+            recordCount,
             stored.path,
           );
+          const insertIndex = db.prepare(
+            `INSERT INTO chunk_index
+             (tenant_id, session_id, stream, idx, record_idx, ts, offset_in_chunk)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          );
+          for (const entry of sparseEntries) {
+            insertIndex.run(
+              tenant,
+              session.id,
+              stream,
+              idx,
+              entry.record_idx,
+              entry.ts,
+              entry.offset_in_chunk,
+            );
+          }
           db.prepare(
             `INSERT INTO audit_log
            (ts, tenant_id, method, path, request_id, status, outcome, detail_json)

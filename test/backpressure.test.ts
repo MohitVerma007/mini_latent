@@ -43,12 +43,22 @@ function hash(body: Buffer): string {
   return createHash('sha256').update(body).digest('hex');
 }
 
+function encodeRecord(payload: Buffer): Buffer {
+  const header = Buffer.alloc(12);
+  header.writeBigUInt64BE(1n, 0);
+  header.writeUInt32BE(payload.length, 8);
+  return Buffer.concat([header, payload]);
+}
+
 function putChunk(
   app: Awaited<ReturnType<typeof buildApp>>,
   sessionId: string,
   body: Buffer | Readable,
 ) {
-  const hashBody = body instanceof Buffer ? body : Buffer.from('slow-chunk');
+  const hashBody =
+    body instanceof Buffer
+      ? encodeRecord(body)
+      : encodeRecord(Buffer.from('slow-chunk'));
   return app.inject({
     method: 'PUT',
     url: `/v1/sessions/${sessionId}/chunks/cam/0`,
@@ -57,7 +67,7 @@ function putChunk(
       'x-tenant': 'tenant-a',
       'x-chunk-sha256': hash(hashBody),
     },
-    payload: body,
+    payload: body instanceof Buffer ? hashBody : body,
   });
 }
 
@@ -90,7 +100,7 @@ describe('chunk upload backpressure', () => {
       Readable.from(
         (async function* () {
           await new Promise((resolve) => setTimeout(resolve, 100));
-          yield Buffer.from('slow-chunk');
+          yield encodeRecord(Buffer.from('slow-chunk'));
         })(),
       );
     const uploads = Array.from({ length: 10 }, () =>

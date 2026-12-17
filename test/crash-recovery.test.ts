@@ -12,6 +12,14 @@ import { buildApp } from '../src/server.js';
 
 const roots: string[] = [];
 
+function encodeChunk(): Buffer {
+  const payload = Buffer.from('durable chunk');
+  const header = Buffer.alloc(12);
+  header.writeBigUInt64BE(1n, 0);
+  header.writeUInt32BE(payload.length, 8);
+  return Buffer.concat([header, payload]);
+}
+
 async function makeRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'mini-latent-recovery-'));
   roots.push(root);
@@ -91,7 +99,7 @@ describe('startup crash recovery', () => {
         ),
       ).toEqual([]);
 
-      const body = Buffer.from('durable chunk');
+      const body = encodeChunk();
       const retry = await restarted.inject({
         method: 'PUT',
         url: `/v1/sessions/${sessionId}/chunks/cam/0`,
@@ -126,7 +134,7 @@ describe('startup crash recovery', () => {
         .update(await readFile(row.path))
         .digest('hex'),
     );
-    const body = Buffer.from('durable chunk');
+    const body = encodeChunk();
     const retry = await restarted.inject({
       method: 'PUT',
       url: `/v1/sessions/${sessionId}/chunks/cam/0`,
@@ -144,7 +152,7 @@ describe('startup crash recovery', () => {
   it('marks a session corrupt when a committed blob is missing', async () => {
     const root = await makeRoot();
     const { app, sessionId } = await createSession(root);
-    const body = Buffer.from('durable chunk');
+    const body = encodeChunk();
     await app.inject({
       method: 'PUT',
       url: `/v1/sessions/${sessionId}/chunks/cam/0`,

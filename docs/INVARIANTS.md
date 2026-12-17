@@ -46,3 +46,8 @@
 
 - Finalization verifies contiguous expected chunk coverage and the deterministic manifest, stores the manifest and changes OPEN to FINALIZED in one SQLite transaction; its success audit row commits in that transaction too. A transaction crash exposes either the prior OPEN row or the complete FINALIZED row, never a partial transition.
 - The finalization manifest uses canonical JSON with recursively sorted object keys and rejects non-JSON numeric/undefined values before hashing.
+
+## Task 09 — Chunk parsing and index
+
+- Uploaded chunk bytes are parsed from the published blob as a stream before the SQLite commit; malformed data or cross-chunk time regression removes that attempt's blob and commits no chunk/index rows.
+- Record timestamps are non-decreasing (equal timestamps are allowed), and sparse index entries are committed atomically with their chunk metadata and audit row. Per-record payload length never exceeds `MAX_CHUNK_BYTES`.
