@@ -88,6 +88,9 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+    preview: {
+    allowedHosts: true,
+    },
     server: { port: 5173 },
   };
 });
